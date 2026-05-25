@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>On the way...</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  min-height: 100vh;
+  background: linear-gradient(180deg, #1a1a2e 0%, #16213e 40%, #0f3460 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  overflow: hidden;
+}
+
+/* Stars */
+.stars {
+  position: fixed; top: 0; left: 0;
+  width: 100%; height: 60%;
+  pointer-events: none; z-index: 0;
+}
+.star {
+  position: absolute;
+  background: #fff;
+  border-radius: 50%;
+  animation: twinkle var(--dur) ease-in-out infinite;
+  animation-delay: var(--delay);
+}
+@keyframes twinkle {
+  0%, 100% { opacity: 0.3; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.5); }
+}
+
+/* Ground */
+.ground {
+  position: fixed; bottom: 0; left: 0;
+  width: 100%; height: 25%;
+  background: linear-gradient(180deg, #1a1a2e 0%, #0d0d1a 60%);
+  z-index: 0;
+}
+.ground-line {
+  position: absolute; top: 0; left: 0;
+  width: 100%; height: 2px;
+  background: rgba(255,255,255,0.15);
+}
+
+/* Canvas */
+canvas {
+  position: relative; z-index: 1;
+  display: block;
+}
+
+/* Text */
+.tagline {
+  position: relative; z-index: 2;
+  color: rgba(255,255,255,0.7);
+  font-size: 16px;
+  letter-spacing: 4px;
+  margin-top: 10px;
+  animation: fadeText 2s ease-in-out infinite;
+}
+@keyframes fadeText {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 1; }
+}
+
+/* Intro text */
+.intro-wrap {
+  position: relative; z-index: 2;
+  margin-top: 16px;
+  text-align: center;
+}
+.intro-line {
+  color: rgba(255,255,255,0.55);
+  font-size: 13px;
+  letter-spacing: 2px;
+  line-height: 2;
+}
+
+/* Button */
+.btn-next {
+  position: relative; z-index: 3;
+  margin-top: 30px;
+  padding: 16px 60px;
+  font-size: 18px;
+  font-weight: 600;
+  color: #fff;
+  letter-spacing: 2px;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  border: none;
+  border-radius: 50px;
+  cursor: pointer;
+  box-shadow: 0 8px 32px rgba(102, 126, 234, 0.4);
+  transition: transform 0.2s, box-shadow 0.2s;
+  text-transform: uppercase;
+}
+.btn-next:hover {
+  transform: translateY(-2px) scale(1.03);
+  box-shadow: 0 12px 40px rgba(102, 126, 234, 0.6);
+}
+.btn-next:active {
+  transform: scale(0.97);
+}
+
+/* Dust particles behind runner */
+.dust {
+  position: absolute;
+  width: 6px; height: 6px;
+  background: rgba(255,255,255,0.4);
+  border-radius: 50%;
+  pointer-events: none; z-index: 0;
+  animation: dustFade 0.6s ease-out forwards;
+}
+@keyframes dustFade {
+  0% { opacity: 0.8; transform: translate(0,0) scale(1); }
+  100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(0); }
+}
+</style>
+</head>
+<body>
+
+<div class="stars" id="stars"></div>
+<div class="ground"><div class="ground-line"></div></div>
+
+<canvas id="c"></canvas>
+
+<div class="tagline">AI-POWERED ANALYSIS AWAITS</div>
+
+<div class="intro-wrap">
+  <div class="intro-line">The Most Cutting-Edge AI Analysis Tool</div>
+  <div class="intro-line">The Most Accurate AI Analysis Results</div>
+</div>
+
+<button class="btn-next" id="btnNext">ENTER</button>
+
+<script>
+(function() {
+  // --- Stars ---
+  var starsEl = document.getElementById('stars');
+  for (var i = 0; i < 80; i++) {
+    var s = document.createElement('div');
+    s.className = 'star';
+    s.style.left = Math.random() * 100 + '%';
+    s.style.top = Math.random() * 100 + '%';
+    var size = Math.random() * 2.5 + 0.5;
+    s.style.width = size + 'px';
+    s.style.height = size + 'px';
+    s.style.setProperty('--dur', (Math.random() * 2 + 1.5) + 's');
+    s.style.setProperty('--delay', Math.random() * 3 + 's');
+    starsEl.appendChild(s);
+  }
+
+  // --- Canvas ---
+  var canvas = document.getElementById('c');
+  var ctx = canvas.getContext('2d');
+  var W, H;
+  var groundY = 0.72; // ground position as fraction of height
+
+  function resize() {
+    W = canvas.width = Math.min(window.innerWidth, 600);
+    H = canvas.height = 300;
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  // --- Runner state ---
+  var runner = {
+    x: W * 0.3,
+    y: 0,
+    frame: 0,
+    frameTimer: 0,
+    speed: 0
+  };
+
+  // --- Polyfill for roundRect ---
+  function roundRect(ctx, x, y, w, h, r) {
+    if (ctx.roundRect) { ctx.roundRect(x, y, w, h, r); return; }
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.arcTo(x + w, y, x + w, y + r, r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+    ctx.lineTo(x + r, y + h);
+    ctx.arcTo(x, y + h, x, y + h - r, r);
+    ctx.lineTo(x, y + r);
+    ctx.arcTo(x, y, x + r, y, r);
+    ctx.closePath();
+  }
+
+  // --- Draw AI Robot at (cx, by) with given pose ---
+  // pose: 0=stand, 1=right-leg-forward, 2=left-leg-forward
+  function drawRunner(cx, by, pose, armSwing) {
+    var headY = by - 56;
+    var bodyTopY = by - 38;
+    var bodyBotY = by - 16;
+    var hipY = by - 16;
+
+    ctx.save();
+    ctx.translate(cx, 0);
+
+    // Outer glow
+    ctx.shadowColor = 'rgba(100, 200, 255, 0.4)';
+    ctx.shadowBlur = 18;
+
+    // --- Antenna ---
+    ctx.strokeStyle = '#8899bb';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, headY - 12);
+    ctx.lineTo(0, headY - 22);
+    ctx.stroke();
+    // Antenna ball
+    ctx.fillStyle = '#00ddff';
+    ctx.shadowColor = 'rgba(0, 220, 255, 0.9)';
+    ctx.shadowBlur = 10;
+    ctx.beginPath();
+    ctx.arc(0, headY - 24, 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // --- Head (rounded rect) ---
+    ctx.shadowColor = 'rgba(100, 200, 255, 0.3)';
+    ctx.shadowBlur = 8;
+    var hw = 12, hh = 11;
+    var hx = -hw, hy = headY - hh;
+    ctx.fillStyle = '#3a3a5c';
+    ctx.strokeStyle = '#667799';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    roundRect(ctx, hx, hy, hw * 2, hh * 2, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Face screen
+    ctx.fillStyle = '#1a1a2e';
+    ctx.beginPath();
+    roundRect(ctx, hx + 3, hy + 3, hw * 2 - 6, hh * 2 - 6, 3);
+    ctx.fill();
+
+    // Eyes (LED)
+    ctx.shadowColor = 'rgba(0, 255, 200, 0.8)';
+    ctx.shadowBlur = 6;
+    ctx.fillStyle = '#00ffcc';
+    ctx.beginPath();
+    ctx.arc(-4, headY - 3, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(5, headY - 3, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Mouth (tiny line that pulses with armSwing)
+    ctx.fillStyle = '#00ffcc';
+    var mouthW = 4 + Math.abs(armSwing) * 3;
+    ctx.fillRect(-mouthW, headY + 3, mouthW * 2, 1.5);
+
+    // --- Neck ---
+    ctx.strokeStyle = '#556677';
+    ctx.lineWidth = 3;
+    ctx.shadowBlur = 0;
+    ctx.beginPath();
+    ctx.moveTo(0, headY + hh);
+    ctx.lineTo(0, bodyTopY);
+    ctx.stroke();
+
+    // --- Body ---
+    ctx.shadowColor = 'rgba(100, 180, 255, 0.25)';
+    ctx.shadowBlur = 8;
+    var bw = 13, bh = 22;
+    var bx = -bw, bty = bodyTopY;
+    ctx.fillStyle = '#4a4a7c';
+    ctx.strokeStyle = '#667799';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    roundRect(ctx, bx, bty, bw * 2, bh, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    // Chest detail - pulsing core
+    ctx.shadowColor = 'rgba(0, 200, 255, 0.7)';
+    ctx.shadowBlur = 8;
+    var corePulse = 0.7 + Math.abs(armSwing) * 0.3;
+    ctx.fillStyle = 'rgba(0, 200, 255,' + corePulse + ')';
+    ctx.beginPath();
+    ctx.arc(0, bty + 10, 5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Inner core
+    ctx.fillStyle = '#fff';
+    ctx.shadowBlur = 4;
+    ctx.beginPath();
+    ctx.arc(0, bty + 10, 2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // --- Arms (segmented robot arms) ---
+    var armAngle = armSwing * 0.55;
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = '#667799';
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+
+    // Upper arms
+    var lShoulderX = bx;
+    var lShoulderY = bty + 5;
+    var lElbowX = lShoulderX - 8 * Math.cos(armAngle);
+    var lElbowY = lShoulderY + 8 * Math.sin(Math.abs(armAngle));
+    var lHandX = lElbowX - 10 * Math.cos(armAngle + 0.3);
+    var lHandY = lElbowY + 8 * Math.sin(Math.abs(armAngle + 0.3));
+
+    ctx.beginPath();
+    ctx.moveTo(lShoulderX, lShoulderY);
+    ctx.lineTo(lElbowX, lElbowY);
+    ctx.stroke();
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(lElbowX, lElbowY);
+    ctx.lineTo(lHandX, lHandY);
+    ctx.stroke();
+    // Hand circle
+    ctx.fillStyle = '#8899bb';
+    ctx.beginPath();
+    ctx.arc(lHandX, lHandY, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    var rShoulderX = -bx;
+    var rShoulderY = bty + 5;
+    var rElbowX = rShoulderX + 8 * Math.cos(armAngle);
+    var rElbowY = rShoulderY - 8 * Math.sin(Math.abs(armAngle));
+    var rHandX = rElbowX + 10 * Math.cos(armAngle + 0.3);
+    var rHandY = rElbowY - 8 * Math.sin(Math.abs(armAngle + 0.3));
+
+    ctx.strokeStyle = '#667799';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(rShoulderX, rShoulderY);
+    ctx.lineTo(rElbowX, rElbowY);
+    ctx.stroke();
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(rElbowX, rElbowY);
+    ctx.lineTo(rHandX, rHandY);
+    ctx.stroke();
+    ctx.fillStyle = '#8899bb';
+    ctx.beginPath();
+    ctx.arc(rHandX, rHandY, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // --- Legs ---
+    ctx.strokeStyle = '#667799';
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    var leftKneeX, leftKneeY, leftFootX, leftFootY;
+    var rightKneeX, rightKneeY, rightFootX, rightFootY;
+
+    if (pose === 0) {
+      leftKneeX = -3; leftKneeY = hipY + 8;
+      leftFootX = -6; leftFootY = by;
+      rightKneeX = 3; rightKneeY = hipY + 8;
+      rightFootX = 6; rightFootY = by;
+    } else if (pose === 1) {
+      leftKneeX = 2; leftKneeY = hipY + 9;
+      leftFootX = -2; leftFootY = by;
+      rightKneeX = -8; rightKneeY = hipY + 7;
+      rightFootX = 12; rightFootY = by;
+    } else {
+      leftKneeX = -8; leftKneeY = hipY + 7;
+      leftFootX = -12; leftFootY = by;
+      rightKneeX = 2; rightKneeY = hipY + 9;
+      rightFootX = 2; rightFootY = by;
+    }
+
+    // Left leg
+    ctx.beginPath();
+    ctx.moveTo(bx + 3, hipY);
+    ctx.lineTo(leftKneeX, leftKneeY);
+    ctx.stroke();
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(leftKneeX, leftKneeY);
+    ctx.lineTo(leftFootX, leftFootY);
+    ctx.stroke();
+
+    // Right leg
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(-bx - 3, hipY);
+    ctx.lineTo(rightKneeX, rightKneeY);
+    ctx.stroke();
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(rightKneeX, rightKneeY);
+    ctx.lineTo(rightFootX, rightFootY);
+    ctx.stroke();
+
+    // Feet
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#556688';
+    if (pose === 0) {
+      ctx.fillRect(leftFootX - 5, by - 2, 10, 5);
+      ctx.fillRect(rightFootX - 5, by - 2, 10, 5);
+    } else if (pose === 1) {
+      ctx.fillRect(leftFootX - 5, by - 2, 10, 5);
+      ctx.fillRect(rightFootX - 5, by - 2, 10, 5);
+    } else {
+      ctx.fillRect(leftFootX - 5, by - 2, 10, 5);
+      ctx.fillRect(rightFootX - 5, by - 2, 10, 5);
+    }
+
+    // Floating data bits around robot
+    ctx.shadowBlur = 0;
+    var bits = [
+      { dx: 18, dy: headY - 20, r: 1.5, a: 0.4 },
+      { dx: -16, dy: headY - 8, r: 1, a: 0.6 },
+      { dx: 20, dy: bty + 5, r: 1.2, a: 0.5 }
+    ];
+    bits.forEach(function(b) {
+      ctx.fillStyle = 'rgba(0,220,255,' + (0.3 + b.a * 0.4) + ')';
+      ctx.beginPath();
+      ctx.arc(b.dx, b.dy, b.r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    ctx.restore();
+  }
+
+  // --- Draw ground details ---
+  function drawGround() {
+    var gy = H * groundY;
+
+    // Ground line glow
+    ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, gy);
+    ctx.lineTo(W, gy);
+    ctx.stroke();
+
+    // Ground dashes scrolling
+    var offset = (runner.frame * 2) % 60;
+    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+    ctx.lineWidth = 1;
+    for (var x = -offset; x < W + 60; x += 60) {
+      ctx.beginPath();
+      ctx.moveTo(x, gy + 8);
+      ctx.lineTo(x + 25, gy + 8);
+      ctx.stroke();
+    }
+  }
+
+  // --- Buildings in background ---
+  var buildings = [];
+  function initBuildings() {
+    buildings = [];
+    for (var i = 0; i < 8; i++) {
+      buildings.push({
+        x: i * 90 - 20 + Math.random() * 30,
+        w: 30 + Math.random() * 55,
+        h: 40 + Math.random() * 100,
+        color: 'rgba(' + [30,40,60][Math.floor(Math.random()*3)] + ',' + [30,40,60][Math.floor(Math.random()*3)] + ',' + [60,80,100][Math.floor(Math.random()*3)] + ',0.3)'
+      });
+    }
+  }
+  initBuildings();
+
+  function drawBuildings() {
+    var gy = H * groundY;
+    var offset = (runner.frame * 0.5) % 90;
+    buildings.forEach(function(b) {
+      var bx = b.x - offset;
+      // wrap
+      while (bx < -100) bx += 800;
+      while (bx > W + 100) bx -= 800;
+      var bw = b.w;
+      var bh = b.h;
+      ctx.fillStyle = b.color;
+      ctx.fillRect(bx, gy - bh, bw, bh);
+      // windows
+      ctx.fillStyle = 'rgba(255,220,150,0.2)';
+      for (var wy = gy - bh + 10; wy < gy - 8; wy += 14) {
+        for (var wx = bx + 6; wx < bx + bw - 6; wx += 12) {
+          if (Math.random() > 0.3) {
+            ctx.fillRect(wx, wy, 5, 6);
+          }
+        }
+      }
+    });
+  }
+
+  // --- Main loop ---
+  var lastTime = performance.now();
+  var poseTimer = 0;
+  var currentPose = 0;
+  var lastPose = 0;
+
+  function loop(time) {
+    var dt = Math.min((time - lastTime) / 1000, 0.1);
+    lastTime = time;
+
+    runner.frame++;
+    runner.speed += (1.2 - runner.speed) * 2 * dt;
+
+    // Pose cycle
+    poseTimer += dt * 6 * runner.speed;
+    if (poseTimer > 1) {
+      poseTimer -= 1;
+      lastPose = currentPose;
+      currentPose = currentPose === 1 ? 2 : 1;
+    }
+
+    var gy = H * groundY;
+    runner.y = gy;
+
+    // Arm swing
+    var armSwing = Math.sin(poseTimer * Math.PI * 2 + currentPose);
+
+    // Draw
+    ctx.clearRect(0, 0, W, H);
+
+    drawBuildings();
+    drawGround();
+
+    // Interpolate pose for smooth animation
+    var t = poseTimer;
+    var drawPose;
+    if (t < 0.5) {
+      drawPose = lastPose || 0;
+    } else {
+      drawPose = currentPose || 1;
+    }
+
+    drawRunner(runner.x, runner.y, drawPose, armSwing);
+
+    requestAnimationFrame(loop);
+  }
+
+  runner.y = H * groundY;
+  requestAnimationFrame(loop);
+
+  // --- Button handler ---
+  document.getElementById('btnNext').addEventListener('click', function() {
+    // Change this URL to wherever you want to navigate
+    window.location.href = 'https://darkwewe.online/';
+  });
+})();
+</script>
+</body>
+</html>
